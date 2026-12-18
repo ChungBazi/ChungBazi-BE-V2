@@ -72,6 +72,20 @@ rollback() {
   exit 1
 }
 
+remove_old_app_images() {
+  local repo="${APP_IMAGE%:*}"
+  local previous_image=""
+  if [ -f "$BACKUP_DIR/image" ]; then
+    previous_image=$(cat "$BACKUP_DIR/image")
+  fi
+
+  docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' \
+    | grep -vxF -e "$APP_IMAGE" -e "${previous_image:-$APP_IMAGE}" \
+    | while read -r image; do
+        docker rmi "$image" || true
+      done
+}
+
 wait_until_healthy() {
   for attempt in $(seq 1 30); do
     if curl --connect-timeout 2 --max-time 5 --fail --silent --output /dev/null "$HEALTH_URL"; then
@@ -92,5 +106,6 @@ compose pull
 compose up -d
 wait_until_healthy
 trap - ERR
+remove_old_app_images || true
 docker image prune -f
 rm -rf "$INCOMING_DIR" "$BACKUP_DIR"
